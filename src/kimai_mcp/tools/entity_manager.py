@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Union, get_args, get_origin
 
 from mcp.types import TextContent, Tool
 
-from ..client import KimaiAPIError, KimaiClient
+from ..client import KimaiAPIError, KimaiClient, _entity_form_payload
 from ..models import (
     ActivityEditForm,
     ActivityFilter,
@@ -587,13 +587,21 @@ async def _handle_batch_delete(handler: 'BaseEntityHandler', entity_type: str, i
     return [TextContent(type="text", text=result)]
 
 
-def _meta_failure(e: Exception) -> str:
-    """One line on why ``PATCH /{entity}/{id}/meta`` refused a field."""
+def _meta_failure(e: Exception, entity_type: str) -> str:
+    """One line on why ``PATCH /{entity}/{id}/meta`` refused a field.
+
+    Kimai answers 404 for two reasons: ``Unknown meta-field requested`` from
+    the controller (a name that is not configured), and the entity resolver's
+    own 404 when there is no such entity (an update with nothing but meta
+    fields reaches ``/meta`` without a PATCH of the entity first).
+    """
     if not isinstance(e, KimaiAPIError):
         return f"{type(e).__name__}: {e}"
     text = f"{e.message} (HTTP {e.status_code})"
-    if e.status_code == 404:
+    if e.status_code == 404 and "meta-field" in (e.message or ""):
         text += "; not a configured meta field of this entity: use its internal name, not the UI label"
+    elif e.status_code == 404:
+        text += f"; no {entity_type} with this ID, or the token may not open it"
     elif e.status_code == 403:
         text += "; the token may not edit this entity"
     if e.details:
@@ -662,8 +670,8 @@ class BaseEntityHandler:
             result += f"  - {mf.name}: {_shown(mf.value)}\n"
         return result
 
-    async def _saved_with_meta(self, verb: str, entity_type: str, saved, form, update_meta, serialize
-                               ) -> builtins.list[TextContent]:
+    async def _saved_with_meta(self, verb: str, entity_type: str, entity_id: int, saved, form, update_meta,
+                               serialize) -> builtins.list[TextContent]:
         """Write ``data.metaFields`` of a customer/project/activity after its POST or PATCH.
 
         Kimai refuses a ``[{"name", "value"}]`` list on the entity form (see
@@ -672,28 +680,52 @@ class BaseEntityHandler:
         tool does it. In order, not in parallel: each request loads and saves
         the whole entity, and the last answer then carries every field.
 
+        ``saved`` is Kimai's answer to the POST or PATCH, or ``None`` when an
+        update carried nothing but meta fields and the entity PATCH was skipped
+        (see ``_updated_with_meta``).
+
         The entity is already saved when a field fails, so the failure is
         reported with its ID (a retried create would make a second one) and as
         an error result, never as plain success.
         """
+        form_saved = saved is not None
         fields = form.meta_fields or []
         failed: builtins.list[tuple[str, str]] = []
         for field in fields:
             try:
-                saved = await update_meta(saved.id, field)
+                saved = await update_meta(entity_id, field)
             except Exception as e:  # noqa: BLE001 - reported below; the entity is saved either way
-                failed.append((field.name, _meta_failure(e)))
-        text = f"{verb} " + serialize(saved)
+                failed.append((field.name, _meta_failure(e, entity_type)))
+        text = f"{verb} " + serialize(saved) if saved is not None else ""
         if not failed:
             return [TextContent(type="text", text=text)]
         written = f" ({len(fields) - len(failed)} were)" if len(failed) < len(fields) else ""
-        not_again = "; do not create it again" if verb == "Created" else ""
-        head = (f"{verb} {entity_type} ID {saved.id}, but {len(failed)} of {len(fields)} meta field(s) "
-                f"could not be written{written}:")
-        retry = (f"The {entity_type} itself is saved{not_again}. Retry the failed field(s) with the meta tool "
-                 f"(entity={entity_type}, entity_id={saved.id}).")
-        lines = [head, *(f"  - {quoted(name)}: {reason}" for name, reason in failed), retry, "", text]
+        counted = f"{len(failed)} of {len(fields)} meta field(s)"
+        if form_saved:
+            not_again = "; do not create it again" if verb == "Created" else ""
+            head = f"{verb} {entity_type} ID {entity_id}, but {counted} could not be written{written}:"
+            saved_note = f"The {entity_type} itself is saved{not_again}. "
+        else:
+            head = f"{counted} of {entity_type} ID {entity_id} could not be written{written}:"
+            saved_note = ""
+        retry = (f"{saved_note}Retry the failed field(s) with the meta tool "
+                 f"(entity={entity_type}, entity_id={entity_id}).")
+        lines = [head, *(f"  - {quoted(name)}: {reason}" for name, reason in failed), retry]
+        if text:
+            lines += ["", text]
         raise ToolError("\n".join(lines))
+
+    async def _updated_with_meta(self, entity_type: str, entity_id: int, form, update, update_meta, serialize
+                                 ) -> builtins.list[TextContent]:
+        """PATCH a customer/project/activity, then write its meta fields.
+
+        An update that carries nothing but ``metaFields`` skips the entity
+        PATCH: its body would be empty, a request that changes nothing.
+        """
+        only_meta = bool(form.meta_fields) and not _entity_form_payload(form)
+        saved = None if only_meta else await update(entity_id, form)
+        return await self._saved_with_meta(
+            "Updated", entity_type, entity_id, saved, form, update_meta, serialize)
 
     async def list(self, filters: dict) -> list[TextContent]:
         raise NotImplementedError
@@ -809,13 +841,12 @@ class ProjectEntityHandler(BaseEntityHandler):
         form = ProjectEditForm(**data)
         project = await self.client.create_project(form)
         return await self._saved_with_meta(
-            "Created", "project", project, form, self.client.update_project_meta, self.serialize_project)
+            "Created", "project", project.id, project, form, self.client.update_project_meta, self.serialize_project)
 
     async def update(self, id: int, data: dict) -> builtins.list[TextContent]:
         form = ProjectEditForm(**data)
-        project = await self.client.update_project(id, form)
-        return await self._saved_with_meta(
-            "Updated", "project", project, form, self.client.update_project_meta, self.serialize_project)
+        return await self._updated_with_meta(
+            "project", id, form, self.client.update_project, self.client.update_project_meta, self.serialize_project)
 
     async def delete(self, id: int) -> builtins.list[TextContent]:
         await self.client.delete_project(id)
@@ -879,13 +910,12 @@ class ActivityEntityHandler(BaseEntityHandler):
         form = ActivityEditForm(**data)
         activity = await self.client.create_activity(form)
         return await self._saved_with_meta(
-            "Created", "activity", activity, form, self.client.update_activity_meta, self.serialize_activity)
+            "Created", "activity", activity.id, activity, form, self.client.update_activity_meta, self.serialize_activity)
 
     async def update(self, id: int, data: dict) -> builtins.list[TextContent]:
         form = ActivityEditForm(**data)
-        activity = await self.client.update_activity(id, form)
-        return await self._saved_with_meta(
-            "Updated", "activity", activity, form, self.client.update_activity_meta, self.serialize_activity)
+        return await self._updated_with_meta(
+            "activity", id, form, self.client.update_activity, self.client.update_activity_meta, self.serialize_activity)
 
     async def delete(self, id: int) -> builtins.list[TextContent]:
         await self.client.delete_activity(id)
@@ -1007,13 +1037,12 @@ class CustomerEntityHandler(BaseEntityHandler):
         form = CustomerEditForm(**data)
         customer = await self.client.create_customer(form)
         return await self._saved_with_meta(
-            "Created", "customer", customer, form, self.client.update_customer_meta, self.serialize_customer)
+            "Created", "customer", customer.id, customer, form, self.client.update_customer_meta, self.serialize_customer)
 
     async def update(self, id: int, data: dict) -> builtins.list[TextContent]:
         form = CustomerEditForm(**data)
-        customer = await self.client.update_customer(id, form)
-        return await self._saved_with_meta(
-            "Updated", "customer", customer, form, self.client.update_customer_meta, self.serialize_customer)
+        return await self._updated_with_meta(
+            "customer", id, form, self.client.update_customer, self.client.update_customer_meta, self.serialize_customer)
 
     async def delete(self, id: int) -> builtins.list[TextContent]:
         await self.client.delete_customer(id)

@@ -247,3 +247,85 @@ async def test_meta_field_value_must_be_a_string():
         )
 
     assert recorder.calls == []
+
+
+def _meta_only(entity_type: str, meta=META) -> dict:
+    return {"type": entity_type, "action": "update", "id": 125, "data": {"metaFields": meta}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entity_type", list(PLURAL))
+async def test_meta_only_update_sends_no_entity_patch(entity_type):
+    """Its body would be empty: a request that changes nothing."""
+    recorder = Recorder(entity_type)
+
+    result = await dispatch_tool(make_client(recorder), "entity", _meta_only(entity_type))
+
+    assert recorder.form_bodies() == []
+    assert [endpoint for _, endpoint, _ in recorder.calls] == [f"/{PLURAL[entity_type]}/125/meta"] * 2
+    text = result[0].text
+    assert text.startswith("Updated ")
+    assert "abrechnungsmodell" in text
+    assert "K-42" in text
+
+
+@pytest.mark.asyncio
+async def test_meta_only_update_that_fails_does_not_claim_an_update():
+    recorder = Recorder(
+        "project",
+        fail={
+            "abrechnungsmodell": KimaiAPIError("Access denied.", 403),
+            "kostenstelle": KimaiAPIError("Access denied.", 403),
+        },
+    )
+
+    with pytest.raises(ToolError) as excinfo:
+        await dispatch_tool(make_client(recorder), "entity", _meta_only("project"))
+
+    message = str(excinfo.value)
+    assert message.startswith("2 of 2 meta field(s) of project ID 125 could not be written:")
+    assert "Updated" not in message
+    assert "itself is saved" not in message
+    assert "entity=project, entity_id=125" in message
+    assert recorder.form_bodies() == []
+
+
+@pytest.mark.asyncio
+async def test_meta_only_update_with_one_failure_shows_the_written_record():
+    recorder = Recorder(
+        "project",
+        fail={"kostenstelle": KimaiAPIError("Unknown meta-field requested", 404)},
+    )
+
+    with pytest.raises(ToolError) as excinfo:
+        await dispatch_tool(make_client(recorder), "entity", _meta_only("project"))
+
+    message = str(excinfo.value)
+    assert message.startswith("1 of 2 meta field(s) of project ID 125 could not be written (1 were):")
+    assert "\nUpdated Project: X (ID: 125)" in message
+    assert "aufwand" in message
+
+
+@pytest.mark.asyncio
+async def test_update_with_an_empty_meta_list_still_patches_the_entity():
+    """Nothing to write through /meta, so the update keeps its old shape."""
+    recorder = Recorder("project")
+
+    await dispatch_tool(make_client(recorder), "entity", _meta_only("project", meta=[]))
+
+    assert recorder.form_bodies() == [{}]
+    assert recorder.meta_calls() == []
+
+
+@pytest.mark.asyncio
+async def test_meta_only_update_of_a_missing_entity_blames_the_id_not_the_name():
+    """Without the entity PATCH, an unknown ID shows up as a 404 from /meta."""
+    missing = KimaiAPIError('App\\Entity\\Project object not found by "EntityValueResolver".', 404)
+    recorder = Recorder("project", fail={"abrechnungsmodell": missing, "kostenstelle": missing})
+
+    with pytest.raises(ToolError) as excinfo:
+        await dispatch_tool(make_client(recorder), "entity", _meta_only("project"))
+
+    message = str(excinfo.value)
+    assert message.count("no project with this ID, or the token may not open it") == 2
+    assert "internal name" not in message

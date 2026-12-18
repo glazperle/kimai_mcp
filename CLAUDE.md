@@ -404,7 +404,7 @@ When modifying tools:
 
 1. **Date Formats**: Use ISO 8601 format with time components for date parameters
 2. **Meta Fields**: API accepts one meta field per request (iterate for multiple fields) - except invoice meta, which takes all fields in a single request
-   - `metaFields` is **never** part of a customer/project/activity POST/PATCH body. Kimai binds it there as a `MetaFieldsCollectionType` (keyed by name, `allow_add: false`), so the `[{"name", "value"}]` list is always refused with `This form should not contain extra fields.` `client._entity_form_payload` drops it; `BaseEntityHandler._saved_with_meta` writes each field via `update_*_meta` after the save and reports a refused field as an error that names the saved entity's ID (`tests/test_entity_meta_fields.py`)
+   - `metaFields` is **never** part of a customer/project/activity POST/PATCH body. Kimai binds it there as a `MetaFieldsCollectionType` (keyed by name, `allow_add: false`), so the `[{"name", "value"}]` list is always refused with `This form should not contain extra fields.` `client._entity_form_payload` drops it; `BaseEntityHandler._saved_with_meta` writes each field via `update_*_meta` after the save (an update with nothing but `metaFields` skips the entity PATCH, `_updated_with_meta`) and reports a refused field as an error that names the saved entity's ID (`tests/test_entity_meta_fields.py`)
 3. **Method Names**: Ensure client method names match actual API endpoints
 4. **Data Models**: Verify Pydantic models match API schemas with proper aliases
 5. **Parameter Validation**: Check API documentation for supported parameters

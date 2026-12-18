@@ -103,7 +103,7 @@ def _entity_form_payload(form: CustomerEditForm | ProjectEditForm | ActivityEdit
     refused as a whole with "This form should not contain extra fields.", so the
     request failed every time it carried one. The fields go through
     ``update_*_meta`` (``PATCH /{entity}/{id}/meta``) instead; see
-    ``entity_manager.BaseEntityHandler._write_meta_fields``.
+    ``entity_manager.BaseEntityHandler._saved_with_meta``.
     """
     return form.model_dump(exclude_none=True, by_alias=True, exclude={"meta_fields"})
 
