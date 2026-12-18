@@ -929,7 +929,15 @@ class RateForm(KimaiModel):
 # Meta field models
 
 class MetaFieldForm(KimaiModel):
-    """Form for updating meta fields."""
+    """One meta field for ``PATCH /api/{customers,projects,activities,timesheets}/{id}/meta``.
+
+    Also the shape the ``entity`` tool accepts in ``data.metaFields``. Kimai's
+    customer/project/activity forms bind ``metaFields`` as a
+    ``MetaFieldsCollectionType``: a collection keyed by field name with
+    ``allow_add: false``, so this list on the form is always "extra fields".
+    The client therefore leaves it off the form and the entity handlers write
+    each field through the meta endpoint instead.
+    """
     name: str
     value: str
 
@@ -997,7 +1005,7 @@ class CustomerEditForm(KimaiModel):
     language: str | None = None  # e.g. "de", "en"
     invoice_email: str | None = Field(None, alias="invoiceEmail")
     teams: list[int] | None = None  # Team IDs; Kimai binds this on create only
-    meta_fields: list[dict[str, Any]] | None = Field(None, alias="metaFields")
+    meta_fields: list[MetaFieldForm] | None = Field(None, alias="metaFields")  # never on the form: see client
 
 
 class ProjectEditForm(KimaiModel):
@@ -1026,7 +1034,7 @@ class ProjectEditForm(KimaiModel):
     locked_until: str | None = Field(None, alias="lockedUntil")
     invoice_text: str | None = Field(None, alias="invoiceText")
     teams: list[int] | None = None  # Team IDs; Kimai binds this on create only
-    meta_fields: list[dict[str, Any]] | None = Field(None, alias="metaFields")
+    meta_fields: list[MetaFieldForm] | None = Field(None, alias="metaFields")  # never on the form: see client
 
 
 class ActivityEditForm(KimaiModel):
@@ -1043,4 +1051,4 @@ class ActivityEditForm(KimaiModel):
     number: str | None = None
     invoice_text: str | None = Field(None, alias="invoiceText")
     teams: list[int] | None = None  # Team IDs; Kimai binds this on create only
-    meta_fields: list[dict[str, Any]] | None = Field(None, alias="metaFields")
+    meta_fields: list[MetaFieldForm] | None = Field(None, alias="metaFields")  # never on the form: see client
