@@ -93,6 +93,21 @@ class TimesheetPage:
         return len(self.rows) >= self.size
 
 
+def _entity_form_payload(form: CustomerEditForm | ProjectEditForm | ActivityEditForm) -> dict:
+    """The body of a customer/project/activity POST or PATCH, without ``metaFields``.
+
+    Kimai binds ``metaFields`` as a ``MetaFieldsCollectionType``
+    (``src/Form/Type/MetaFieldsCollectionType.php``): a collection keyed by the
+    field's name, ``allow_add: false``, each entry a form with one child
+    ``value``. A ``[{"name", "value"}]`` list is indexed 0, 1, ... and is
+    refused as a whole with "This form should not contain extra fields.", so the
+    request failed every time it carried one. The fields go through
+    ``update_*_meta`` (``PATCH /{entity}/{id}/meta``) instead; see
+    ``entity_manager.BaseEntityHandler._write_meta_fields``.
+    """
+    return form.model_dump(exclude_none=True, by_alias=True, exclude={"meta_fields"})
+
+
 class KimaiAPIError(Exception):
     """Kimai API error."""
 
@@ -697,14 +712,14 @@ class KimaiClient:
     
     async def create_project(self, project: ProjectEditForm) -> ProjectExtended:
         """Create a new project."""
-        payload = project.model_dump(exclude_none=True, by_alias=True)
+        payload = _entity_form_payload(project)
 
         data = await self._request("POST", "/projects", json=payload)
         return ProjectExtended(**data)
     
     async def update_project(self, project_id: int, project: ProjectEditForm) -> ProjectExtended:
         """Update an existing project."""
-        payload = project.model_dump(exclude_none=True, by_alias=True)
+        payload = _entity_form_payload(project)
 
         data = await self._request("PATCH", f"/projects/{project_id}", json=payload)
         return ProjectExtended(**data)
@@ -761,13 +776,13 @@ class KimaiClient:
     
     async def create_activity(self, activity: ActivityEditForm) -> ActivityExtended:
         """Create a new activity."""
-        payload = activity.model_dump(exclude_none=True, by_alias=True)
+        payload = _entity_form_payload(activity)
         data = await self._request("POST", "/activities", json=payload)
         return ActivityExtended(**data)
     
     async def update_activity(self, activity_id: int, activity: ActivityEditForm) -> ActivityExtended:
         """Update an existing activity."""
-        payload = activity.model_dump(exclude_none=True, by_alias=True)
+        payload = _entity_form_payload(activity)
         data = await self._request("PATCH", f"/activities/{activity_id}", json=payload)
         return ActivityExtended(**data)
     
@@ -818,13 +833,13 @@ class KimaiClient:
     
     async def create_customer(self, customer: CustomerEditForm) -> CustomerExtended:
         """Create a new customer."""
-        payload = customer.model_dump(exclude_none=True, by_alias=True)
+        payload = _entity_form_payload(customer)
         data = await self._request("POST", "/customers", json=payload)
         return CustomerExtended(**data)
     
     async def update_customer(self, customer_id: int, customer: CustomerEditForm) -> CustomerExtended:
         """Update an existing customer."""
-        payload = customer.model_dump(exclude_none=True, by_alias=True)
+        payload = _entity_form_payload(customer)
         data = await self._request("PATCH", f"/customers/{customer_id}", json=payload)
         return CustomerExtended(**data)
     

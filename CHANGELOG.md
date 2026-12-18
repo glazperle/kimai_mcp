@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`entity` create and update of a customer, project or activity failed whenever `data` carried `metaFields`.**
+  Kimai answered every such request with HTTP 400 `This form should not contain extra fields.`, on create and
+  update alike, so the whole write was lost, not only the meta fields. Kimai binds `metaFields` on these forms
+  as a `MetaFieldsCollectionType`: a collection keyed by the field's name that accepts no new entries, so the
+  `[{"name", "value"}]` list the tool sent was always "extra fields". `metaFields` keeps its list shape in the
+  schema, but the client no longer puts it on the form: the entity is saved first, then each field is written
+  with `PATCH /api/{customers,projects,activities}/{id}/meta` (one request per field, the endpoint the `meta`
+  tool uses), on create with the new ID. If a field is refused, the result is an error that says the entity
+  was saved, names its ID, and lists each failed field with Kimai's reason; it is never reported as success.
+
 ## [2.20.3] - 2026-10-28
 
 ### Changed
