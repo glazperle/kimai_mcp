@@ -628,9 +628,18 @@ class BaseEntityHandler:
         return f"Teams: {', '.join(names)}\n"
 
     @staticmethod
-    def _serialize_meta_fields(entity) -> str:
-        """Render custom fields (MetaField models)."""
-        meta_fields = getattr(entity, 'meta_fields', None)
+    def _serialize_meta_fields(entity, compact: bool = False) -> str:
+        """Render custom fields (MetaField models).
+
+        ``compact`` (listings) leaves out the fields without a value, and the
+        header when none is left: an instance with many custom fields
+        otherwise prints every one of them, mostly empty, for every record.
+        A single record (get, create, update) shows them all, empty ones as
+        ``(empty)``, so the caller sees which fields exist and can be set.
+        """
+        meta_fields = getattr(entity, 'meta_fields', None) or []
+        if compact:
+            meta_fields = [mf for mf in meta_fields if mf.value not in (None, "")]
         if not meta_fields:
             return ""
         result = "Meta Fields:\n"
@@ -662,7 +671,7 @@ class ProjectEntityHandler(BaseEntityHandler):
         "begin", "end", "ignore_dates", "global_activities",
     })
 
-    def serialize_project(self, project) -> str:
+    def serialize_project(self, project, compact: bool = False) -> str:
         result = f"Project: {project.name} (ID: {project.id})\n"
         customer_label = getattr(project, 'parent_title', None)
         result += (
@@ -698,7 +707,7 @@ class ProjectEntityHandler(BaseEntityHandler):
 
         if getattr(project, 'comment', None):
             result += f"Comment: {quoted(project.comment)}\n"
-        result += self._serialize_meta_fields(project)
+        result += self._serialize_meta_fields(project, compact)
         result += "\n"
         return result
 
@@ -730,7 +739,7 @@ class ProjectEntityHandler(BaseEntityHandler):
 
         result = f"Found {len(projects)} projects\n\n"
         for project in projects:
-            result += self.serialize_project(project)
+            result += self.serialize_project(project, compact=True)
 
         return [TextContent(type="text", text=result)]
 
@@ -774,7 +783,7 @@ class ActivityEntityHandler(BaseEntityHandler):
 
     list_filters = frozenset({"project", "projects", "visible", "globals", "term", "order", "order_by"})
 
-    def serialize_activity(self, activity) -> str:
+    def serialize_activity(self, activity, compact: bool = False) -> str:
         result = f"Activity: {activity.name} (ID: {activity.id})\n"
         project_label = getattr(activity, 'parent_title', None)
         if project_label:
@@ -793,7 +802,7 @@ class ActivityEntityHandler(BaseEntityHandler):
         result += self._serialize_teams(activity)
         if getattr(activity, 'comment', None):
             result += f"Comment: {quoted(activity.comment)}\n"
-        result += self._serialize_meta_fields(activity)
+        result += self._serialize_meta_fields(activity, compact)
         result += "\n"
         return result
 
@@ -811,7 +820,7 @@ class ActivityEntityHandler(BaseEntityHandler):
 
         result = f"Found {len(activities)} activities\n\n"
         for activity in activities:
-            result += self.serialize_activity(activity)
+            result += self.serialize_activity(activity, compact=True)
 
         return [TextContent(type="text", text=result)]
 
@@ -848,7 +857,7 @@ class CustomerEntityHandler(BaseEntityHandler):
 
     list_filters = frozenset({"visible", "term", "order", "order_by", "full"})
 
-    def serialize_customer(self, customer: Customer) -> str:
+    def serialize_customer(self, customer: Customer, compact: bool = False) -> str:
         result = f"Customer: {customer.name} (ID: {customer.id})\n"
         result += f"Status: {'Active' if customer.visible else 'Inactive'}\n"
         result += f"Billable: {'Yes' if customer.billable else 'No'}\n"
@@ -918,7 +927,7 @@ class CustomerEntityHandler(BaseEntityHandler):
 
         if getattr(customer, 'comment', None):
             result += f"Comment: {quoted(customer.comment)}\n"
-        result += self._serialize_meta_fields(customer)
+        result += self._serialize_meta_fields(customer, compact)
         result += "\n"
 
         return result
@@ -935,7 +944,7 @@ class CustomerEntityHandler(BaseEntityHandler):
 
         result = f"Found {len(customers)} customers\n\n"
         for customer in customers:
-            result += self.serialize_customer(customer)
+            result += self.serialize_customer(customer, compact=True)
 
         return [TextContent(type="text", text=result)]
 
@@ -1364,7 +1373,7 @@ class InvoiceEntityHandler(BaseEntityHandler):
 
     list_filters = frozenset({"begin", "end", "customers", "status", "page", "size"})
 
-    def serialize_invoice(self, invoice) -> str:
+    def serialize_invoice(self, invoice, compact: bool = False) -> str:
         result = f"Invoice: {invoice.invoice_number} (ID: {invoice.id})\n"
         customer = invoice.customer
         result += f"Customer: {customer.name} (ID: {customer.id})\n" if customer else "Customer: Unknown\n"
@@ -1385,7 +1394,7 @@ class InvoiceEntityHandler(BaseEntityHandler):
             result += f"Comment: {quoted(invoice.comment)}\n"
         if invoice.invoice_filename:
             result += f"File: {invoice.invoice_filename}\n"
-        result += self._serialize_meta_fields(invoice)
+        result += self._serialize_meta_fields(invoice, compact)
         result += "\n"
         return result
 
@@ -1401,7 +1410,7 @@ class InvoiceEntityHandler(BaseEntityHandler):
 
         result = f"Found {len(invoices)} invoices\n\n"
         for invoice in invoices:
-            result += self.serialize_invoice(invoice)
+            result += self.serialize_invoice(invoice, compact=True)
 
         return [TextContent(type="text", text=result)]
 
