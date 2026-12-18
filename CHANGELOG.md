@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Listings leave out meta fields without a value.** `entity ... action=list` for customers, projects,
+  activities and invoices printed every configured custom field of every record, mostly as `(empty)`; on an
+  instance with many custom fields that was most of the output. A listing now shows only the fields that hold
+  a value, and no `Meta Fields:` header when none does, as timesheet rows already did. `action=get` (and the
+  record shown after create and update) still lists every field, empty ones as `(empty)`, so a caller can
+  see which fields exist and can be set. Values are quoted as before.
+
 ### Fixed
 
 - **`entity` create and update of a customer, project or activity failed whenever `data` carried `metaFields`.**

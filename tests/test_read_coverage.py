@@ -341,6 +341,36 @@ def test_every_client_getter_has_a_surface():
     assert not (covered & NO_SURFACE.keys()), "a getter is both covered and excused"
 
 
+# Surfaces that show a meta field without a value (as '(empty)'): one record of
+# an entity, so a caller sees which custom fields exist and can be set. Every
+# other surface leaves such a field out: a listing would otherwise print every
+# configured field of every record, mostly empty. The timesheet row renders
+# `get` and listings alike and has always left empty ones out.
+SHOWS_EMPTY_META = {
+    "entity get customer", "entity get project", "entity get activity", "entity get invoice",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "surface", [s for s in SURFACES if "metaFields" in _payload(s.model)], ids=lambda s: s.name,
+)
+@pytest.mark.parametrize("empty", [None, ""])
+async def test_empty_meta_fields_are_shown_by_one_record_only(surface, empty):
+    """The differential test above proves that a meta value reaches every
+    surface; this one pins where a field *without* a value appears."""
+    base = _payload(surface.model)
+    meta = [*base["metaFields"], {"name": "unset_field", "value": empty}]
+    text = await _render(surface, {**base, "metaFields": meta})
+
+    assert "CA-376" in text
+    assert ("unset_field" in text) == (surface.name in SHOWS_EMPTY_META)
+
+
+def test_shows_empty_meta_names_real_surfaces():
+    assert SHOWS_EMPTY_META <= SURFACES_BY_NAME.keys()
+
+
 # --- write -> read ----------------------------------------------------------
 
 # Write models -> the surface that shows the written record again.

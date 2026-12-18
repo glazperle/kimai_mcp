@@ -89,3 +89,89 @@ async def test_set_preferences_prints_empty_values_as_empty():
     assert "- work_start_day: (empty)" in text
     # once in "Updated preferences" (the input), once in "All current preferences"
     assert text.count("- holidays: (empty)") == 2
+
+
+# Listings leave out meta fields without a value; a single record shows them all.
+_META = [
+    {"name": "billing_note", "value": None},
+    {"name": "retainer_start", "value": ""},
+    {"name": "cost_center", "value": "CC-4711"},
+    {"name": "contact_line", "value": "first\nsecond"},
+    {"name": "literal", "value": "(empty)"},
+]
+
+
+def _record(kind: str, meta: list[dict]):
+    from kimai_mcp.models import Activity, Customer
+
+    common = {"id": 7, "name": "Example", "metaFields": meta}
+    if kind == "customer":
+        return Customer(**common)
+    if kind == "project":
+        return Project(**common, customer=1)
+    if kind == "activity":
+        return Activity(**common)
+    return Invoice(
+        id=7, invoiceNumber="R-7", customer={"id": 1, "name": "Example"}, user={"id": 1, "username": "u"},
+        createdAt="2026-10-01T10:00:00+0200", currency="EUR", metaFields=meta,
+    )
+
+
+_CALLS = {
+    "customer": ("get_customers", "get_customer"),
+    "project": ("get_projects", "get_project"),
+    "activity": ("get_activities", "get_activity"),
+    "invoice": ("get_invoices", "get_invoice"),
+}
+
+
+async def _text(kind: str, action: str, meta: list[dict]) -> str:
+    client = AsyncMock(spec=KimaiClient)
+    list_method, get_method = _CALLS[kind]
+    getattr(client, list_method).return_value = [_record(kind, meta)]
+    getattr(client, get_method).return_value = _record(kind, meta)
+    arguments = {"type": kind, "action": action}
+    if action == "get":
+        arguments["id"] = 7
+    return (await dispatch_tool(client, "entity", arguments))[0].text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", list(_CALLS))
+async def test_list_leaves_out_empty_meta_fields(kind):
+    text = await _text(kind, "list", _META)
+
+    assert "billing_note" not in text
+    assert "retainer_start" not in text
+    assert "(empty)\n" not in text
+    assert "Meta Fields:\n" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", list(_CALLS))
+async def test_list_shows_meta_fields_with_a_value_quoted_as_in_get(kind):
+    text = await _text(kind, "list", _META)
+
+    assert "  - cost_center: CC-4711\n" in text
+    # No value starts a line of its own, and the text '(empty)' is not taken for an empty field.
+    assert '  - contact_line: "first\\nsecond"\n' in text
+    assert '  - literal: "(empty)"\n' in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", list(_CALLS))
+async def test_list_prints_no_meta_header_when_every_field_is_empty(kind):
+    text = await _text(kind, "list", _META[:2])
+
+    assert "Meta Fields" not in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", list(_CALLS))
+async def test_get_shows_every_meta_field_including_empty_ones(kind):
+    text = await _text(kind, "get", _META)
+
+    assert "  - billing_note: (empty)\n" in text
+    assert "  - retainer_start: (empty)\n" in text
+    assert "  - cost_center: CC-4711\n" in text
+    assert '  - literal: "(empty)"\n' in text
