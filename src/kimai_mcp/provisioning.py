@@ -44,7 +44,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from .client import KimaiAPIError, KimaiClient
-from .models import User
+from .models import Plugin, User, Version
 from .user_config import (
     SLUG_PATTERN,
     UserConfig,
@@ -434,6 +434,19 @@ def _name_part_match(idp_local: str, user: User) -> bool:
     return False
 
 
+def _outdated_bundle(version: Version, plugins: list[Plugin]) -> str | None:
+    """Say what to update if the installed ApiTokenBundle cannot mint on this Kimai."""
+    if version.version_id < _HASHED_TOKENS_VERSION_ID:
+        return None
+    for plugin in plugins:
+        if plugin.name == "ApiTokenBundle" and plugin.version in _OUTDATED_BUNDLE_VERSIONS:
+            return (
+                f"ApiTokenBundle {plugin.version} does not work with Kimai {version.version}. "
+                "Update the plugin to 1.0.1 or later (kimai-plugin/ApiTokenBundle)."
+            )
+    return None
+
+
 async def provision_token(
     admin_client: KimaiClient,
     kimai_url: str,
@@ -728,16 +741,8 @@ class KimaiProvisioner:
                     "return 404 and every first-time sign-in will be rejected. "
                     "See kimai-plugin/ApiTokenBundle/README.md."
                 )
-            elif (
-                version.version_id >= _HASHED_TOKENS_VERSION_ID
-                and bundle.version in _OUTDATED_BUNDLE_VERSIONS
-            ):
-                logger.error(
-                    f"ApiTokenBundle {bundle.version} does not work with Kimai {version.version}: "
-                    "every first-time sign-in will fail with a 500 from Kimai, after the user's "
-                    "previous token was deleted. Update the plugin to 1.0.1 or later "
-                    "(kimai-plugin/ApiTokenBundle)."
-                )
+            elif problem := _outdated_bundle(version, plugins):
+                logger.error(f"{problem} Every first-time sign-in will be rejected until then.")
 
             # The permission the runtime path needs, which the probes above do
             # not cover: GET /api/users carries IsGranted('view_user'), on top
@@ -794,6 +799,13 @@ class KimaiProvisioner:
                     allowed_domains=self.config.allowed_domains,
                 )
                 if result.user is None:
+                    return None
+
+                # Not only at startup: Kimai may have been updated since. Asking
+                # anyway would delete the user's token and answer 500.
+                problem = _outdated_bundle(await client.get_version(), await client.get_plugins())
+                if problem:
+                    logger.error(f"Cannot provision '{identity}': {problem}")
                     return None
 
                 token = await provision_token(

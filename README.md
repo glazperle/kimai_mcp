@@ -135,7 +135,7 @@ kimai-mcp-streamable \
 
 **Requirements**
 
-* **The [`ApiTokenBundle`](kimai-plugin/ApiTokenBundle/README.md) plugin on your Kimai server.** Core Kimai can only *delete* access tokens through the API; creating one is a web-form action. The plugin adds `POST /api/users/{id}/api-token` behind Kimai's own permission check. Without it every first-time sign-in is rejected, and the server probes for the plugin at startup and says so once.
+* **The [`ApiTokenBundle`](kimai-plugin/ApiTokenBundle/README.md) plugin on your Kimai server.** Core Kimai can only *delete* access tokens through the API; creating one is a web-form action. The plugin adds `POST /api/users/{id}/api-token` behind Kimai's own permission check. Without it every first-time sign-in is rejected, and the server probes for the plugin at startup and says so once. **Kimai 2.78 or newer needs version 1.0.1 of the plugin: update the plugin before Kimai.**
 * **An admin token** (`--provision-admin-token`) belonging to a user with `api-token_other_profile` (to mint the token) **and** `view_user` (to list users at all: `GET /api/users` carries its own permission check). ROLE_SUPER_ADMIN has both in Kimai's default role mapping. The server probes for each at startup rather than failing on the first sign-in.
 * `--auth-backend oidc`. There is no verified identity to resolve without a federated login.
 

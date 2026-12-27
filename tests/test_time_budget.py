@@ -100,7 +100,7 @@ def test_duration_strings_are_passed_through_verbatim(value):
     assert _payload(ActivityEditForm, timeBudget=value)["timeBudget"] == value
 
 
-@pytest.mark.parametrize("value", ["2", "7200", "-90", "007"])
+@pytest.mark.parametrize("value", ["2", "7200", "007"])
 def test_bare_digit_strings_are_rejected_as_ambiguous(value):
     """Kimai would read "7200" as 7200 hours, but it is exactly what a caller
     produces by copying the seconds from a get and sending them as a string."""
@@ -108,17 +108,18 @@ def test_bare_digit_strings_are_rejected_as_ambiguous(value):
         ActivityEditForm(name="X", timeBudget=value)
 
 
-@pytest.mark.parametrize("value", ["2 hours", "two", "1:2:3:4", "-2h", "1.5.5", "-1:00", "-1:00:00", "-1.5"])
+@pytest.mark.parametrize("value", ["2 hours", "two", "1:2:3:4", "1.5.5"])
 def test_malformed_duration_strings_are_rejected_locally(value):
     """Kimai answers 400 for these; failing here says why."""
     with pytest.raises(ValidationError, match="duration"):
         ActivityEditForm(name="X", timeBudget=value)
 
 
-def test_negative_seconds_are_rejected_locally():
+@pytest.mark.parametrize("value", [-3600, "-7200", "-1:00", "-1:00:00", "-1.5", "-2h"])
+def test_negative_durations_are_rejected_locally(value):
     """Kimai 2.75 made negative durations an opt-in for plugins; core answers 400."""
     with pytest.raises(ValidationError, match="must not be negative"):
-        ActivityEditForm(name="X", timeBudget=-3600)
+        ActivityEditForm(name="X", timeBudget=value)
     with pytest.raises(ValidationError, match="must not be negative"):
         TimesheetEditForm(project=1, activity=2, **{"break": -900})
 

@@ -1047,6 +1047,27 @@ async def test_startup_names_a_bundle_too_old_for_hashed_tokens(monkeypatch, cap
         assert "ApiTokenBundle 1.0.0 does not work with Kimai" in errors[0]
 
 
+@pytest.mark.asyncio
+async def test_no_token_is_requested_from_an_outdated_bundle(monkeypatch, caplog):
+    """The request would delete the user's working token and hand out nothing."""
+    minted = []
+    base = _prerequisites_kimai(("2.78.0", 27800), "1.0.0")
+
+    class _Client(base):
+        async def get_users(self):
+            return [user(7, "bob", email="bob@example.com")]
+
+        async def create_api_token(self, **kwargs):
+            minted.append(kwargs)
+
+    monkeypatch.setattr(provisioning, "KimaiClient", _Client)
+    provisioner = provisioning.KimaiProvisioner(ProvisioningConfig(kimai_url=KIMAI_URL, admin_token="t"))
+
+    assert await provisioner.provision("bob@example.com", {}, UsersConfig()) is None
+    assert minted == []
+    assert "Update the plugin to 1.0.1" in caplog.text
+
+
 def test_the_bundled_plugin_never_reads_the_token_back_from_the_entity():
     """There is no PHP toolchain in CI, so pin the call that Kimai 2.78 removed."""
     bundle = Path(__file__).parent.parent / "kimai-plugin" / "ApiTokenBundle"

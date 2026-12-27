@@ -19,9 +19,10 @@ Compatibility with Kimai 2.71 to 2.78.
   the method `ApiTokenBundle` 1.0.0 used to return the new one. The request answered 500 after the new token
   was saved and the previous one deleted, so the user could not sign in and lost the working token. Bundle
   1.0.1 fixes it and runs on every Kimai from 2.65.0 on. With the old bundle on Kimai 2.78 the server now
-  logs an error at startup that says what to update.
-- **Negative durations for `break` and `timeBudget` are refused with a clear message.** Kimai 2.75 and later
-  answer them with a bare 400.
+  logs an error that says what to update, at startup and at each sign-in, and no longer asks Kimai for a token,
+  so the user keeps the one they have.
+- **Negative durations for `break` and `timeBudget` are refused with a clear message**, on every Kimai version.
+  Kimai 2.75 and later answer them with a bare 400; a negative break or budget had no use before either.
 
 ### Changed
 

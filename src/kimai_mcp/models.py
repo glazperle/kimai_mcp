@@ -116,7 +116,7 @@ _DURATION_ALTERNATIVES = (
     r"[0-9]{1,}[hH]{1}[0-9]{1,}[mM]{1}[0-9]{1,}[sS]{1}",     # "1h30m15s"
 )
 _DURATION_PATTERN = re.compile("|".join(_DURATION_ALTERNATIVES))
-_BARE_NUMBER = re.compile(r"-?[0-9]+")
+_BARE_NUMBER = re.compile(r"[0-9]+")
 
 
 def _normalize_duration(value: Any, field: str = "duration") -> Any:
@@ -160,6 +160,8 @@ def _normalize_duration(value: Any, field: str = "duration") -> Any:
         value = value.strip()
         if value == "":
             return value
+        if value.startswith("-"):
+            raise ValueError(f"{field} must not be negative, got {value!r} (Kimai 2.75+ refuses it)")
         if _BARE_NUMBER.fullmatch(value):
             raise ValueError(
                 f"{value!r} is ambiguous for {field}: Kimai would read it as "
@@ -194,7 +196,7 @@ def _normalize_duration(value: Any, field: str = "duration") -> Any:
         )
 
     if value < 0:
-        raise ValueError(f"{field} must not be negative, got {value} (refused by Kimai 2.75+)")
+        raise ValueError(f"{field} must not be negative, got {value} (Kimai 2.75+ refuses it)")
 
     hours, rest = divmod(value, 3600)
     minutes, seconds = divmod(rest, 60)

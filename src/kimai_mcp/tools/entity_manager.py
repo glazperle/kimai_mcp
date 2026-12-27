@@ -198,8 +198,7 @@ def _user_data() -> list[tuple[str, tuple[str, ...], dict]]:
     gated = (
         "Fields to change; Kimai keeps the rest. Permission-gated: language, locale, timezone "
         "(preferences); supervisor; roles, systemAccount, requiresPasswordReset (roles; 2.68+); "
-        "enabled (not on yourself); email (not on yourself, 2.78+); avatar (only if the instance "
-        "enables avatars)."
+        "enabled, email (2.78+) (not on yourself); avatar (only if the instance enables avatars)."
     )
     return [
         _data_slot("user", ["create"], _form_data_schema(UserCreateForm, "Fields of a new user.", required=True)),
