@@ -80,7 +80,6 @@ def test_int_round_trips_a_value_read_from_the_api(form_cls):
         (3600, "1:00:00"),
         (29520, "8:12:00"),      # 8.20h, the case Duration::parseDecimalFormat rounds
         (360000, "100:00:00"),   # more than 24h is fine for a budget
-        (-3600, "-1:00:00"),     # Kimai's colon parser accepts a leading sign
     ],
 )
 def test_seconds_are_formatted_as_a_colon_duration(seconds, expected):
@@ -109,11 +108,19 @@ def test_bare_digit_strings_are_rejected_as_ambiguous(value):
         ActivityEditForm(name="X", timeBudget=value)
 
 
-@pytest.mark.parametrize("value", ["2 hours", "two", "1:2:3:4", "-2h", "1.5.5"])
+@pytest.mark.parametrize("value", ["2 hours", "two", "1:2:3:4", "-2h", "1.5.5", "-1:00", "-1:00:00", "-1.5"])
 def test_malformed_duration_strings_are_rejected_locally(value):
     """Kimai answers 400 for these; failing here says why."""
     with pytest.raises(ValidationError, match="duration"):
         ActivityEditForm(name="X", timeBudget=value)
+
+
+def test_negative_seconds_are_rejected_locally():
+    """Kimai 2.75 made negative durations an opt-in for plugins; core answers 400."""
+    with pytest.raises(ValidationError, match="must not be negative"):
+        ActivityEditForm(name="X", timeBudget=-3600)
+    with pytest.raises(ValidationError, match="must not be negative"):
+        TimesheetEditForm(project=1, activity=2, **{"break": -900})
 
 
 def test_empty_string_clears_the_budget_like_kimai_does():

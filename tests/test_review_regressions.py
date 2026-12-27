@@ -240,6 +240,7 @@ def test_extra_field_rejection_explains_itself():
     assert "Break time" in text
     assert "Settings > Timesheet" in text
     assert "edit_billable_own_timesheet" in text
+    assert "'email' is absent on the token's own account since Kimai 2.78" in text
     assert "should not contain extra fields" in text  # raw details still shown
 
 

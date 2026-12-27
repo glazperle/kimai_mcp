@@ -57,6 +57,11 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TOKEN_NAME = "Kimai MCP (auto)"
 
+# Kimai 2.78 removed AccessToken::getToken(). ApiTokenBundle 1.0.0 called it after
+# committing, so minting answers 500 there with the replaced token already deleted.
+_HASHED_TOKENS_VERSION_ID = 27800
+_OUTDATED_BUNDLE_VERSIONS = frozenset({"1.0.0"})
+
 # Below this length a name part stops being evidence ("jo" would match "johanna",
 # "jonas" and "joachim" alike), so the name-part rule ignores shorter fragments.
 # A heuristic, not a law - it is tuned for Latin-script given/family names.
@@ -715,12 +720,23 @@ class KimaiProvisioner:
                 f"{version.version} at {self.config.kimai_url}"
             )
             plugins = await client.get_plugins()
-            if not any(p.name == "ApiTokenBundle" for p in plugins):
+            bundle = next((p for p in plugins if p.name == "ApiTokenBundle"), None)
+            if bundle is None:
                 logger.error(
                     "Automatic provisioning is enabled but the ApiTokenBundle plugin is not "
                     "installed on this Kimai instance. POST /api/users/{id}/api-token will "
                     "return 404 and every first-time sign-in will be rejected. "
                     "See kimai-plugin/ApiTokenBundle/README.md."
+                )
+            elif (
+                version.version_id >= _HASHED_TOKENS_VERSION_ID
+                and bundle.version in _OUTDATED_BUNDLE_VERSIONS
+            ):
+                logger.error(
+                    f"ApiTokenBundle {bundle.version} does not work with Kimai {version.version}: "
+                    "every first-time sign-in will fail with a 500 from Kimai, after the user's "
+                    "previous token was deleted. Update the plugin to 1.0.1 or later "
+                    "(kimai-plugin/ApiTokenBundle)."
                 )
 
             # The permission the runtime path needs, which the probes above do

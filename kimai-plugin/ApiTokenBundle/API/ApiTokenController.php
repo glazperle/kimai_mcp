@@ -32,8 +32,9 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
  * very same permission check Kimai's own UI performs (`api-token` voter, i.e.
  * `api-token_other_profile`, which only ROLE_SUPER_ADMIN holds by default).
  *
- * The token value is returned exactly once, in the creation response - it is
- * stored in plaintext, but Kimai never renders it again after this point.
+ * The token value is returned exactly once, in the creation response. Kimai 2.78+
+ * stores only its SHA-256 hash (older versions the plaintext), so this response
+ * is the only place it can ever be read.
  */
 #[Route(path: '/users')]
 #[IsGranted('API')]
@@ -41,7 +42,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class ApiTokenController extends BaseApiController
 {
     /**
-     * Length of the generated token, matching ProfileController::createAccessToken().
+     * Length of the generated token, the random part of Kimai's own tokens.
      */
     private const TOKEN_LENGTH = 25;
     private const NAME_MIN_LENGTH = 2;
@@ -144,7 +145,12 @@ final class ApiTokenController extends BaseApiController
             }
         }
 
-        $accessToken = new AccessToken($profile, substr(bin2hex(random_bytes(100)), 0, self::TOKEN_LENGTH));
+        // Kept in a variable, not read back from the entity: Kimai 2.78 hashes the
+        // value in the constructor and removed AccessToken::getToken(). Calling it
+        // failed after the commit below, so the old token was already deleted and
+        // the new one was never handed out.
+        $plainToken = substr(bin2hex(random_bytes(100)), 0, self::TOKEN_LENGTH);
+        $accessToken = new AccessToken($profile, $plainToken);
         $accessToken->setName($name);
         if ($expiresAt !== null) {
             $accessToken->setExpiresAt($expiresAt);
@@ -175,7 +181,7 @@ final class ApiTokenController extends BaseApiController
         });
 
         return new JsonResponse(
-            $this->serializeToken($accessToken) + ['token' => $accessToken->getToken()],
+            $this->serializeToken($accessToken) + ['token' => $plainToken],
             Response::HTTP_CREATED
         );
     }
