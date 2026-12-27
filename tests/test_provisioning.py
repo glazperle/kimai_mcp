@@ -14,7 +14,7 @@ import pytest
 
 from kimai_mcp import provisioning
 from kimai_mcp.client import KimaiAPIError
-from kimai_mcp.models import AccessTokenCreated, User
+from kimai_mcp.models import AccessTokenCreated, Plugin, User, Version
 from kimai_mcp.provisioning import (
     ProvisionedUserStore,
     normalize,
@@ -462,6 +462,12 @@ class FakeProvisioningKimai:
 
     async def get_users(self, **kwargs):
         return [user(7, "anna.smith", email="anna.smith@example.com")]
+
+    async def get_version(self):
+        return Version(version="2.78.0", version_id=27800, copyright="")
+
+    async def get_plugins(self):
+        return [Plugin(name="ApiTokenBundle", version="1.0.1")]
 
     async def create_api_token(self, user_id, name, replace_existing=True):
         type(self).calls.append({"user_id": user_id, "name": name})

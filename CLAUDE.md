@@ -192,7 +192,7 @@ Each consolidated tool follows this structure:
 - **Schema sources** (what the audit script below reads): `config/packages/nelmio_api_doc.yaml` and `src/Entity/*.php` in [kimai/kimai](https://github.com/kimai/kimai) at the matching tag.
 - A locally exported `api_documentation.json` may exist outside the repository; treat any such export as a snapshot of the version it was taken from, not as current truth. `api_documentation.json` is gitignored.
 
-Tracked against **Kimai 2.70.2** (2026-10-21). The server keeps working against older instances; features that need a specific version are marked as such in the tool schemas.
+Tracked against **Kimai 2.78.0** (2026-12-27). The server keeps working against older instances; features that need a specific version are marked as such in the tool schemas.
 
 ### Checking API compliance
 
@@ -210,7 +210,7 @@ Every hop between Kimai and the text a tool returns is checked mechanically. A f
 ```bash
 # 1. Offline: client + models vs. Kimai's own sources (needs the gh CLI only;
 #    --source PATH reads a local checkout instead)
-python scripts/audit_api_models.py 2.70.2
+python scripts/audit_api_models.py 2.78.0
 
 # 2. Online: what a real instance actually sends. GET requests only, safe
 #    against production. Credentials come from the environment, never the repo.
@@ -252,6 +252,22 @@ The `entity` tool now supports both `lock_month` and `unlock_month` actions for 
 - **`comment` tool** (12th tool, `tools/comment_tool.py`): Comments on projects and customers - actions `list`, `create`, `delete`, `pin` (toggle). Requires **Kimai 2.57+**. Markdown is supported in messages; pinned comments are listed first.
 - **`meta` tool supports `invoice`** (requires **Kimai 2.56+**). Special case: invoice meta fields are sent in a SINGLE request containing all fields (`update_invoice_meta`); all other entity types still use one request per field.
 - **OAuth 2.1** for the streamable HTTP server (see `oauth.py` and the server section above).
+
+### Kimai 2.71 - 2.78
+
+Source: the release notes and a diff of `src/API`, `src/Form`, `src/Entity`, `src/Validator` and `UPGRADING.md` between the tags, plus calls against a real 2.78.0. `scripts/audit_api_models.py 2.78.0` is clean.
+
+| Kimai | Change | Implementation |
+|-------|--------|----------------|
+| 2.78 | API tokens are stored as SHA-256 hash ([#6421](https://github.com/kimai/kimai/pull/6421)): `AccessToken::getToken()` is gone, the plain value exists only on the instance that created it. Existing tokens are hashed by the migration and keep working. **The migration cannot be reverted** | `ApiTokenBundle` 1.0.1 returns the value it generated instead of reading it back. 1.0.0 answered 500 *after* the commit: new token saved, old one deleted, nothing handed out. `_outdated_bundle()` detects that combination: `check_prerequisites()` logs it, `provision()` refuses to mint |
+| 2.78 | `PATCH /api/users/{id}` has no `email` field for the token's own account ([#6439](https://github.com/kimai/kimai/pull/6439)); a request with it is a 400 even when the value is unchanged. Other users as before | Named in the user `data` schema and in the extra-fields hint of `format_api_error()` |
+| 2.77 | Session-authenticated writes need `Sec-Fetch-Site` or `X-Requested-With` (CSRF) | Not affected: this client sends a token |
+| 2.77 | `IS_AUTHENTICATED_FULLY` on most writes | Not affected: a token login counts as full authentication, only remember-me sessions do not |
+| 2.76 | Meta fields and preferences whose name starts with a single `_` are internal: writes answer 403 `Cannot modify internal field` | No code change; Kimai's message is passed on |
+| 2.75 | Negative durations are refused on core forms (`break`, `timeBudget`); plugins opt in with `allowNegative` | `_DURATION_ALTERNATIVES` without the sign; a negative int is refused with a message |
+| 2.75 | The user gets an email for every API token created or deleted ([#6390](https://github.com/kimai/kimai/pull/6390)) | Provisioning with `replaceExisting` triggers both; documented in the plugin README |
+| 2.74 | `GET /users`, `/customers`, `/projects`, `/activities`, `/teams` accept `page`/`size` ([#6363](https://github.com/kimai/kimai/pull/6363)); without them they still return everything | `EXPECTED_UNSENT` in the audit |
+| 2.74 | Meta field values are validated on write (400 with the reason) | No code change |
 
 ### Kimai 2.67 - 2.70
 
@@ -411,7 +427,7 @@ When modifying tools:
 6. **Write schemas are closed**: every `data` schema is `additionalProperties: false` and `tools/registry.py::validate_arguments` enforces it, so a field missing from the schema is not merely undocumented: it cannot be sent at all. `tests/test_schema_closure.py` requires each write schema (entity types, timesheet, timer start, absence, comment, rate) to list exactly the fields of its request model, by wire or Python name (`SUBSET_BY_DESIGN` excuses timer start) (this is how `budget`/`timeBudget`/`budgetType` were unwritable before #27, and a customer's `color` and a timesheet's `exported` until the test existed). All entity `data` schemas are derived from their forms (`_form_data_schema`; customer, project and activity in `_customer_project_activity_data`, with `notes` for what a field name does not say and `override` for the budget block and the ISO patterns), and checked by the same test
 7. **Never manufacture a write field.** Kimai builds every API form per token and per instance setting; a field on the wire that is not on the form fails the whole request with `This form should not contain extra fields.` The client drops only `None` (`model_dump(exclude_none=True)`), so a handler default such as `data.get("billable", True)` or a model default such as `= False` is sent on every request. Omitted means "Kimai default", nothing else. `tests/test_write_payloads.py` pins this from both ends: each write action it covers, driven with its minimal input, must produce a payload whose keys are a subset of the caller's keys, and no `*Form` model may have a non-`None` default. Add a case there when you add a write action. PR #29 (`billable=True`) and the punch-mode `begin` were the two instances that motivated it
 
-   Fields Kimai 2.70 only puts on the API form conditionally (from `src/API/*Controller.php`, `src/Form/**`):
+   Fields Kimai 2.78 only puts on the API form conditionally (from `src/API/*Controller.php`, `src/Form/**`):
 
    | Form | Field(s) | Present only when |
    |---|---|---|
@@ -428,7 +444,7 @@ When modifying tools:
    | Activity | `project` | create, or the activity is not global |
    | Customer | `address` (legacy single line) | that customer already has a non-empty address, so never on create; use `addressLine1`-`3`, `postCode`, `city` |
    | User create | `roles` | `roles` permission |
-   | User update | `roles`; `enabled` (not on self); `language`, `locale`, `timezone` (`preferences`); `supervisor`; `systemAccount`, `requiresPasswordReset` (`roles` since 2.68, `password` before) | respective permission |
+   | User update | `email` (not on self with an API token, 2.78+); `roles`; `enabled` (not on self); `language`, `locale`, `timezone` (`preferences`); `supervisor`; `systemAccount`, `requiresPasswordReset` (`roles` since 2.68, `password` before) | respective permission |
    | User create/update | `avatar` | the instance sets `theme.avatar_url` (**off by default**) |
    | Rates, Teams, Tags, Comments | none | always the full form |
 

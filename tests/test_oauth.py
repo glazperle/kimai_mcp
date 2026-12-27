@@ -40,6 +40,7 @@ MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
 
 class FakeVersion:
     version = "2.40.0"
+    version_id = 24000
 
 
 class FakeKimaiClient:

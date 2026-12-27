@@ -85,8 +85,17 @@ The endpoints also appear in Kimai's Swagger UI (`/api/doc`) under the *User* ta
 
 ## Compatibility
 
-Requires Kimai **2.65.0** (`extra.kimai.require: 26500`) or newer. It relies on three stable
-internals: the `AccessToken` entity, `AccessTokenRepository`, and the `api-token` voter attribute.
+Requires Kimai **2.65.0** (`extra.kimai.require: 26500`) or newer.
+
+**Kimai 2.78 or newer needs version 1.0.1 of this bundle.** Kimai 2.78 stores only a hash of each
+token and removed `AccessToken::getToken()`, which 1.0.0 called to build its response. The request
+then fails with `500` after the new token was saved and the replaced one deleted, so update the
+bundle **before** Kimai. 1.0.1 runs on every version from 2.65.0 on.
+
+Since Kimai 2.75 the user gets an email whenever a token is added to or deleted from their account,
+so also for each token this endpoint creates or replaces.
+
+The bundle relies on three Kimai internals: the `AccessToken` entity, `AccessTokenRepository`, and the `api-token` voter attribute.
 After a Kimai upgrade, re-run the verification call above; the MCP server treats a `404`/`403`
 from this endpoint as "auto-provisioning unavailable" and answers the sign-in with its usual
 "not authorized" page, so a broken plugin degrades onboarding rather than breaking the server.

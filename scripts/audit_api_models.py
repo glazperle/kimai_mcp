@@ -33,8 +33,8 @@ something the Kimai sources can answer; ``tests/test_read_coverage.py`` and
 ``tests/test_filter_coverage.py`` check that half offline in CI.
 
     python scripts/audit_api_models.py            # against the pinned version
-    python scripts/audit_api_models.py 2.70.2     # after a Kimai release
-    python scripts/audit_api_models.py 2.70.2 --source ../kimai   # local checkout
+    python scripts/audit_api_models.py 2.78.0     # after a Kimai release
+    python scripts/audit_api_models.py 2.78.0 --source ../kimai   # local checkout
 
 Exit code is 1 on any gap, 2 when a source could not be read (a check
 that did not run must not pass). Deliberate exceptions live in the ``EXPECTED_*``
@@ -53,7 +53,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = "kimai/kimai"
-DEFAULT_REF = "2.70.2"
+DEFAULT_REF = "2.78.0"
 CACHE = Path(__file__).parent / ".kimai-api-cache"
 CLIENT_SOURCE = Path(__file__).parent.parent / "src" / "kimai_mcp" / "client.py"
 
@@ -102,6 +102,13 @@ EXPECTED_UNSENT = {
         "full=true answers with the Expanded schema (objects instead of ids) on POST /timesheets; "
         "the client parses TimesheetEntity there"
     ),
+    # Kimai 2.74+ (#6363): paging of these listings is opt-in. Without either
+    # parameter they still answer with every record, which is what the client wants.
+    **{
+        ("GET", route, parameter): "opt-in paging; without it the listing is complete"
+        for route in ("/users", "/customers", "/projects", "/activities", "/teams")
+        for parameter in ("page", "size")
+    },
 }
 
 # Models a client method parses besides the route's declared schema:
@@ -624,7 +631,9 @@ def check_endpoints(ref: str) -> list:
 
 # --- 3. duration grammar -----------------------------------------------------
 
-DURATION_QUOTED_RE = re.compile(r"^\s*'([^']+)',?\s*$", re.MULTILINE)
+# Since 2.75 some entries read `$negative . '...'`; $negative is empty unless a
+# plugin opts in with allowNegative, so core's grammar is the quoted part alone.
+DURATION_QUOTED_RE = re.compile(r"^\s*(?:\$negative\s*\.\s*)?'([^']+)',?\s*$", re.MULTILINE)
 
 
 def check_duration_grammar(ref: str) -> bool:

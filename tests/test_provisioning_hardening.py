@@ -13,11 +13,12 @@ import json
 import stat
 import sys
 import unicodedata
+from pathlib import Path
 
 import pytest
 
 from kimai_mcp import provisioning
-from kimai_mcp.models import User
+from kimai_mcp.models import Plugin, User, Version
 from kimai_mcp.provisioning import (
     ProvisionedUserStore,
     ProvisioningConfig,
@@ -996,3 +997,81 @@ def test_oauth_tokens_of_a_forgotten_user_stop_verifying():
 
     assert asyncio.run(provider.load_access_token(pair.access_token)) is None
     assert asyncio.run(provider.load_refresh_token(None, pair.refresh_token)) is None
+
+
+# ---------------------------------------------------------------------------
+# Kimai 2.78 stores tokens hashed: ApiTokenBundle 1.0.0 cannot answer there
+# ---------------------------------------------------------------------------
+
+
+def _prerequisites_kimai(kimai: tuple[str, int], bundle: str | None):
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def get_version(self):
+            return Version(version=kimai[0], version_id=kimai[1], copyright="")
+
+        async def get_current_user(self):
+            return user(1, "admin")
+
+        async def get_plugins(self):
+            return [] if bundle is None else [Plugin(name="ApiTokenBundle", version=bundle)]
+
+        async def get_users(self):
+            return []
+
+        async def close(self):
+            pass
+
+    return _Client
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kimai", "bundle", "outdated"), [
+    (("2.78.0", 27800), "1.0.0", True),
+    (("2.79.1", 27901), "1.0.0", True),
+    (("2.78.0", 27800), "1.0.1", False),
+    (("2.77.0", 27700), "1.0.0", False),
+])
+async def test_startup_names_a_bundle_too_old_for_hashed_tokens(monkeypatch, caplog, kimai, bundle, outdated):
+    monkeypatch.setattr(provisioning, "KimaiClient", _prerequisites_kimai(kimai, bundle))
+    provisioner = provisioning.KimaiProvisioner(
+        ProvisioningConfig(kimai_url=KIMAI_URL, admin_token="t", allowed_domains=["example.com"]))
+
+    await provisioner.check_prerequisites()
+
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert bool(errors) is outdated, errors
+    if outdated:
+        assert "ApiTokenBundle 1.0.0 does not work with Kimai" in errors[0]
+
+
+@pytest.mark.asyncio
+async def test_no_token_is_requested_from_an_outdated_bundle(monkeypatch, caplog):
+    """The request would delete the user's working token and hand out nothing."""
+    minted = []
+    base = _prerequisites_kimai(("2.78.0", 27800), "1.0.0")
+
+    class _Client(base):
+        async def get_users(self):
+            return [user(7, "bob", email="bob@example.com")]
+
+        async def create_api_token(self, **kwargs):
+            minted.append(kwargs)
+
+    monkeypatch.setattr(provisioning, "KimaiClient", _Client)
+    provisioner = provisioning.KimaiProvisioner(ProvisioningConfig(kimai_url=KIMAI_URL, admin_token="t"))
+
+    assert await provisioner.provision("bob@example.com", {}, UsersConfig()) is None
+    assert minted == []
+    assert "Update the plugin to 1.0.1" in caplog.text
+
+
+def test_the_bundled_plugin_never_reads_the_token_back_from_the_entity():
+    """There is no PHP toolchain in CI, so pin the call that Kimai 2.78 removed."""
+    bundle = Path(__file__).parent.parent / "kimai-plugin" / "ApiTokenBundle"
+    code = (bundle / "API" / "ApiTokenController.php").read_text(encoding="utf-8")
+    assert "->getToken()" not in code
+    version = json.loads((bundle / "composer.json").read_text(encoding="utf-8"))["version"]
+    assert version not in provisioning._OUTDATED_BUNDLE_VERSIONS

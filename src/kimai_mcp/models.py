@@ -100,14 +100,15 @@ def _one_line_deep(value: Any) -> Any:
 
 
 # Kimai's duration grammar, transcribed from the alternatives in
-# `src/Validator/Constraints/Duration.php` (read at 2.65.0). The API form runs
+# `src/Validator/Constraints/Duration.php` (read at 2.78.0; no sign since 2.75,
+# where negative durations became an opt-in for plugins). The API form runs
 # this constraint after the data transformer, so anything it rejects comes back
 # as a 400 with no useful body - checking it here says what is actually wrong.
 _DURATION_ALTERNATIVES = (
-    r"-?[0-9]{1,}",                                          # decimal hours: "2", "90"
-    r"-?[0-9]{1,}[,.]{1}[0-9]{1,}",                          # "1.5", "1,5"
-    r"-?[0-9]{1,}:[0-9]{1,}:[0-9]{1,}",                      # "2:30:00"
-    r"-?[0-9]{1,}:[0-9]{1,}",                                # "2:30"
+    r"[0-9]{1,}",                                            # decimal hours: "2", "90"
+    r"[0-9]{1,}[,.]{1}[0-9]{1,}",                            # "1.5", "1,5"
+    r"[0-9]{1,}:[0-9]{1,}:[0-9]{1,}",                        # "2:30:00"
+    r"[0-9]{1,}:[0-9]{1,}",                                  # "2:30"
     r"[0-9]{1,}[hHmMsS]{1}",                                 # "2h", "90m"
     r"[0-9]{1,}[hH]{1}[0-9]{1,}[mM]{1}",                     # "1h30m"
     r"[0-9]{1,}[hHmM]{1}[0-9]{1,}[sS]{1}",                   # "1h30s"
@@ -115,7 +116,7 @@ _DURATION_ALTERNATIVES = (
     r"[0-9]{1,}[hH]{1}[0-9]{1,}[mM]{1}[0-9]{1,}[sS]{1}",     # "1h30m15s"
 )
 _DURATION_PATTERN = re.compile("|".join(_DURATION_ALTERNATIVES))
-_BARE_NUMBER = re.compile(r"-?[0-9]+")
+_BARE_NUMBER = re.compile(r"[0-9]+")
 
 
 def _normalize_duration(value: Any, field: str = "duration") -> Any:
@@ -159,6 +160,8 @@ def _normalize_duration(value: Any, field: str = "duration") -> Any:
         value = value.strip()
         if value == "":
             return value
+        if value.startswith("-"):
+            raise ValueError(f"{field} must not be negative, got {value!r} (Kimai 2.75+ refuses it)")
         if _BARE_NUMBER.fullmatch(value):
             raise ValueError(
                 f"{value!r} is ambiguous for {field}: Kimai would read it as "
@@ -192,10 +195,12 @@ def _normalize_duration(value: Any, field: str = "duration") -> Any:
             f"string, got {type(value).__name__} {value!r}"
         )
 
-    sign = "-" if value < 0 else ""
-    hours, rest = divmod(abs(value), 3600)
+    if value < 0:
+        raise ValueError(f"{field} must not be negative, got {value} (Kimai 2.75+ refuses it)")
+
+    hours, rest = divmod(value, 3600)
     minutes, seconds = divmod(rest, 60)
-    return f"{sign}{hours}:{minutes:02d}:{seconds:02d}"
+    return f"{hours}:{minutes:02d}:{seconds:02d}"
 
 
 def _normalize_time_budget(value: Any) -> Any:
